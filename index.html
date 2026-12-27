@@ -389,7 +389,8 @@
 
     <div class="group">
       <button id="btnUndo" title="Отмена">↩︎</button>
-      <button id="btnGrid" class="active" title="Сетка">#</button>
+      <button id="btnGrid" title="Сетка">#</button>
+
       <button id="btnOnion" title="Калька предыдущего кадра">👻</button>
       <button id="btnCenter" title="По центру">⌖</button>
     </div>
@@ -448,9 +449,11 @@
       <button class="tool-btn" data-tool="fill">🪣 Заливка</button>
       <button class="tool-btn" data-tool="picker">💉 Пипетка</button>
       <button id="btnShapeFill" title="Режим фигуры">Контур</button>
-      <button class="size-btn active" data-size="1">1px</button>
-      <button class="size-btn" data-size="2">2px</button>
-      <button class="size-btn" data-size="3">3px</button>
+      <button class="size-btn" data-size="0.5">Тонкая</button>
+      <button class="size-btn active" data-size="1">Средняя</button>
+      <button class="size-btn" data-size="2.5">Толстая</button>
+      <button class="size-btn" data-size="5">Жирная</button>
+
     </div>
 
     <div class="palette-row" id="paletteRow">
@@ -529,7 +532,9 @@
     zoom: 10,
     panX: 0,
     panY: 0,
-    showGrid: true,
+    hdScale: 8,
+    showGrid: false,
+
     showHandles: true,
     onionSkin: false,
     onionOpacity: 0.35,
@@ -618,8 +623,11 @@
     state.panY = Math.floor((rect.height - state.height * state.zoom) / 2);
   }
 
+    function getArtW() { return state.width * state.hdScale; }
+  function getArtH() { return state.height * state.hdScale; }
+
   function saveCurrentFrame() {
-    state.frames[state.currentFrame] = artCtx.getImageData(0, 0, state.width, state.height);
+    state.frames[state.currentFrame] = artCtx.getImageData(0, 0, getArtW(), getArtH());
   }
 
   function loadFrame(idx) {
@@ -633,10 +641,14 @@
     stopPlayback();
     state.width = w;
     state.height = h;
-    artCanvas.width = w;
-    artCanvas.height = h;
-    artCtx.clearRect(0, 0, w, h);
-    state.frames = [artCtx.getImageData(0, 0, w, h)];
+    const aw = getArtW();
+    const ah = getArtH();
+    artCanvas.width = aw;
+    artCanvas.height = ah;
+    artCtx.imageSmoothingEnabled = true;
+    artCtx.imageSmoothingQuality = 'high';
+    artCtx.clearRect(0, 0, aw, ah);
+    state.frames = [artCtx.getImageData(0, 0, aw, ah)];
     state.currentFrame = 0;
     state.undoStack = [];
     sizeLabel.textContent = `${w}×${h}`;
@@ -662,8 +674,9 @@
     const snap = state.undoStack.pop();
     state.width = snap.w;
     state.height = snap.h;
-    artCanvas.width = snap.w;
-    artCanvas.height = snap.h;
+    artCanvas.width = getArtW();
+    artCanvas.height = getArtH();
+    artCtx.imageSmoothingEnabled = true;
     state.frames = snap.frames;
     state.currentFrame = Math.min(snap.frameIdx, state.frames.length - 1);
     artCtx.putImageData(state.frames[state.currentFrame], 0, 0);
@@ -679,45 +692,55 @@
     if (newW === state.width && newH === state.height) return;
 
     saveCurrentFrame();
+    const s = state.hdScale;
+    const oldAw = state.width * s;
+    const oldAh = state.height * s;
+    const newAw = newW * s;
+    const newAh = newH * s;
+
     const tmpC = document.createElement('canvas');
-    tmpC.width = state.width;
-    tmpC.height = state.height;
+    tmpC.width = oldAw;
+    tmpC.height = oldAh;
     const tmpCtx = tmpC.getContext('2d');
 
     const newC = document.createElement('canvas');
-    newC.width = newW;
-    newC.height = newH;
+    newC.width = newAw;
+    newC.height = newAh;
     const newCtx = newC.getContext('2d');
 
-    const dx = anchorX === 'right' ? (newW - state.width) : 0;
-    const dy = anchorY === 'bottom' ? (newH - state.height) : 0;
+    const dx = anchorX === 'right' ? (newW - state.width) * s : 0;
+    const dy = anchorY === 'bottom' ? (newH - state.height) * s : 0;
 
     state.frames = state.frames.map(frameData => {
       tmpCtx.putImageData(frameData, 0, 0);
-      newCtx.clearRect(0, 0, newW, newH);
+      newCtx.clearRect(0, 0, newAw, newAh);
       newCtx.drawImage(tmpC, dx, dy);
-      return newCtx.getImageData(0, 0, newW, newH);
+      return newCtx.getImageData(0, 0, newAw, newAh);
     });
 
     state.width = newW;
     state.height = newH;
-    artCanvas.width = newW;
-    artCanvas.height = newH;
+    artCanvas.width = newAw;
+    artCanvas.height = newAh;
+    artCtx.imageSmoothingEnabled = true;
     artCtx.putImageData(state.frames[state.currentFrame], 0, 0);
 
-    state.panX -= dx * state.zoom;
-    state.panY -= dy * state.zoom;
+    state.panX -= (dx / s) * state.zoom;
+    state.panY -= (dy / s) * state.zoom;
     sizeLabel.textContent = `${newW}×${newH}`;
     renderFramesBar();
     render();
   }
 
+
+
   // Миниатюры кадров в верхней ленте
   function renderFramesBar() {
     frameList.innerHTML = '';
     const tmpC = document.createElement('canvas');
-    tmpC.width = state.width;
-    tmpC.height = state.height;
+    tmpC.width = getArtW();
+    tmpC.height = getArtH();
+
     const tmpCtx = tmpC.getContext('2d');
 
     state.frames.forEach((fData, idx) => {
@@ -744,86 +767,99 @@
     });
   }
 
-  // Алгоритмы рисования
+   // Алгоритмы плавного рисования как в Paint (в HD-масштабе)
   function plotBrush(ctx, cx, cy, erase = false) {
-    const s = state.brushSize;
-    const offset = Math.floor((s - 1) / 2);
+    const s = state.hdScale;
+    const radius = Math.max(1.5, (state.brushSize * s) / 2);
+    const px = (cx + 0.5) * s;
+    const py = (cy + 0.5) * s;
+
+    ctx.save();
     if (erase) {
-      ctx.clearRect(cx - offset, cy - offset, s, s);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = 'rgba(0,0,0,1)';
     } else {
       ctx.fillStyle = state.color;
-      ctx.fillRect(cx - offset, cy - offset, s, s);
     }
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawLine(ctx, x0, y0, x1, y1, erase = false) {
-    let dx = Math.abs(x1 - x0);
-    let dy = Math.abs(y1 - y0);
-    let sx = x0 < x1 ? 1 : -1;
-    let sy = y0 < y1 ? 1 : -1;
-    let err = dx - dy;
-    while (true) {
-      plotBrush(ctx, x0, y0, erase);
-      if (x0 === x1 && y0 === y1) break;
-      const e2 = 2 * err;
-      if (e2 > -dy) { err -= dy; x0 += sx; }
-      if (e2 < dx) { err += dx; y0 += sy; }
+    const s = state.hdScale;
+    const width = Math.max(2, state.brushSize * s);
+    ctx.save();
+    if (erase) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.strokeStyle = 'rgba(0,0,0,1)';
+    } else {
+      ctx.strokeStyle = state.color;
     }
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo((x0 + 0.5) * s, (y0 + 0.5) * s);
+    ctx.lineTo((x1 + 0.5) * s, (y1 + 0.5) * s);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawRectShape(ctx, x0, y0, x1, y1, filled) {
-    const minX = Math.min(x0, x1);
-    const maxX = Math.max(x0, x1);
-    const minY = Math.min(y0, y1);
-    const maxY = Math.max(y0, y1);
+    const s = state.hdScale;
+    const minX = Math.min(x0, x1) * s;
+    const minY = Math.min(y0, y1) * s;
+    const w = (Math.abs(x1 - x0) + 1) * s;
+    const h = (Math.abs(y1 - y0) + 1) * s;
+
+    ctx.save();
     if (filled) {
       ctx.fillStyle = state.color;
-      ctx.fillRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
+      ctx.fillRect(minX, minY, w, h);
     } else {
-      drawLine(ctx, minX, minY, maxX, minY, false);
-      drawLine(ctx, minX, maxY, maxX, maxY, false);
-      drawLine(ctx, minX, minY, minX, maxY, false);
-      drawLine(ctx, maxX, minY, maxX, maxY, false);
+      const lw = Math.max(2, state.brushSize * s);
+      ctx.strokeStyle = state.color;
+      ctx.lineWidth = lw;
+      ctx.lineJoin = 'round';
+      ctx.strokeRect(minX + lw / 2, minY + lw / 2, Math.max(1, w - lw), Math.max(1, h - lw));
     }
+    ctx.restore();
   }
 
   function drawEllipseShape(ctx, x0, y0, x1, y1, filled) {
-    const minX = Math.min(x0, x1);
-    const maxX = Math.max(x0, x1);
-    const minY = Math.min(y0, y1);
-    const maxY = Math.max(y0, y1);
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const rx = Math.max(0.5, (maxX - minX) / 2);
-    const ry = Math.max(0.5, (maxY - minY) / 2);
+    const s = state.hdScale;
+    const minX = Math.min(x0, x1) * s;
+    const minY = Math.min(y0, y1) * s;
+    const w = (Math.abs(x1 - x0) + 1) * s;
+    const h = (Math.abs(y1 - y0) + 1) * s;
+    const cx = minX + w / 2;
+    const cy = minY + h / 2;
 
+    ctx.save();
+    ctx.beginPath();
     if (filled) {
+      ctx.ellipse(cx, cy, Math.max(1, w / 2), Math.max(1, h / 2), 0, 0, Math.PI * 2);
       ctx.fillStyle = state.color;
-      for (let y = minY; y <= maxY; y++) {
-        for (let x = minX; x <= maxX; x++) {
-          const nx = (x - cx) / rx;
-          const ny = (y - cy) / ry;
-          if (nx * nx + ny * ny <= 1.05) ctx.fillRect(x, y, 1, 1);
-        }
-      }
+      ctx.fill();
     } else {
-      const steps = Math.max(24, Math.ceil(Math.PI * (rx + ry) * 2));
-      let prevX = null, prevY = null;
-      for (let i = 0; i <= steps; i++) {
-        const angle = (i / steps) * Math.PI * 2;
-        const px = Math.round(cx + Math.cos(angle) * rx);
-        const py = Math.round(cy + Math.sin(angle) * ry);
-        if (prevX !== null) drawLine(ctx, prevX, prevY, px, py, false);
-        prevX = px;
-        prevY = py;
-      }
+      const lw = Math.max(2, state.brushSize * s);
+      ctx.ellipse(cx, cy, Math.max(1, (w - lw) / 2), Math.max(1, (h - lw) / 2), 0, 0, Math.PI * 2);
+      ctx.strokeStyle = state.color;
+      ctx.lineWidth = lw;
+      ctx.stroke();
     }
+    ctx.restore();
   }
 
   function floodFill(startX, startY) {
-    const w = state.width;
-    const h = state.height;
-    if (startX < 0 || startY < 0 || startX >= w || startY >= h) return;
+    const s = state.hdScale;
+    const w = getArtW();
+    const h = getArtH();
+    const sx = Math.floor((startX + 0.5) * s);
+    const sy = Math.floor((startY + 0.5) * s);
+    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return;
 
     const img = artCtx.getImageData(0, 0, w, h);
     const data = img.data;
@@ -833,20 +869,21 @@
     tmp.fillRect(0, 0, 1, 1);
     const fillRGBA = tmp.getImageData(0, 0, 1, 1).data;
 
-    const startIdx = (startY * w + startX) * 4;
+    const startIdx = (sy * w + sx) * 4;
     const targetR = data[startIdx];
     const targetG = data[startIdx + 1];
     const targetB = data[startIdx + 2];
     const targetA = data[startIdx + 3];
 
     if (
-      targetR === fillRGBA[0] &&
-      targetG === fillRGBA[1] &&
-      targetB === fillRGBA[2] &&
-      targetA === fillRGBA[3]
+      Math.abs(targetR - fillRGBA[0]) < 10 &&
+      Math.abs(targetG - fillRGBA[1]) < 10 &&
+      Math.abs(targetB - fillRGBA[2]) < 10 &&
+      Math.abs(targetA - fillRGBA[3]) < 10
     ) return;
 
-    const stack = [[startX, startY]];
+    const tol = 35;
+    const stack = [[sx, sy]];
     const visited = new Uint8Array(w * h);
 
     while (stack.length) {
@@ -857,10 +894,10 @@
 
       const i = pos * 4;
       if (
-        data[i] === targetR &&
-        data[i + 1] === targetG &&
-        data[i + 2] === targetB &&
-        data[i + 3] === targetA
+        Math.abs(data[i] - targetR) <= tol &&
+        Math.abs(data[i + 1] - targetG) <= tol &&
+        Math.abs(data[i + 2] - targetB) <= tol &&
+        Math.abs(data[i + 3] - targetA) <= tol
       ) {
         visited[pos] = 1;
         data[i] = fillRGBA[0];
@@ -875,82 +912,48 @@
 
   function pickColor(x, y) {
     if (x < 0 || y < 0 || x >= state.width || y >= state.height) return;
-    const pixel = artCtx.getImageData(x, y, 1, 1).data;
+    const s = state.hdScale;
+    const pixel = artCtx.getImageData(Math.floor((x + 0.5) * s), Math.floor((y + 0.5) * s), 1, 1).data;
     if (pixel[3] === 0) return;
     const hex = '#' + [pixel[0], pixel[1], pixel[2]].map(v => v.toString(16).padStart(2, '0')).join('');
     selectColor(hex);
   }
-  let sel = null; // { x, y, w, h, angle, dragOffsetX, dragOffsetY, srcCanvas }
-  let selSelecting = null; // { x0, y0, x1, y1 }
+
+  let sel = null;
+  let selSelecting = null;
   let selDragging = false;
 
   const selBar = document.getElementById('selBar');
   const selAngleRange = document.getElementById('selAngleRange');
   const selAngleVal = document.getElementById('selAngleVal');
 
-      function getRotatedSelectionCanvas() {
+  function getRotatedSelectionCanvas() {
     if (!sel) return null;
     if (sel.angle === 0) return sel.srcCanvas;
     if (sel.cachedAngle === sel.angle && sel.cachedCanvas) {
       return sel.cachedCanvas;
     }
 
+    const s = state.hdScale;
+    const sw = sel.w * s;
+    const sh = sel.h * s;
     const rad = (sel.angle * Math.PI) / 180;
-    const cos = Math.cos(rad);
-    const sin = Math.sin(rad);
-    const newW = Math.max(1, Math.ceil(Math.abs(sel.w * cos) + Math.abs(sel.h * sin)));
-    const newH = Math.max(1, Math.ceil(Math.abs(sel.w * sin) + Math.abs(sel.h * cos)));
+    const cos = Math.abs(Math.cos(rad));
+    const sin = Math.abs(Math.sin(rad));
+    const newW = Math.max(s, Math.ceil(sw * cos + sh * sin));
+    const newH = Math.max(s, Math.ceil(sw * sin + sh * cos));
 
     const outC = document.createElement('canvas');
     outC.width = newW;
     outC.height = newH;
     const outCtx = outC.getContext('2d');
-    const outImg = outCtx.createImageData(newW, newH);
-    const outData = outImg.data;
-    const srcData = sel.srcCanvas.getContext('2d').getImageData(0, 0, sel.w, sel.h).data;
+    outCtx.imageSmoothingEnabled = true;
+    outCtx.imageSmoothingQuality = 'high';
 
-    const cx = sel.w / 2;
-    const cy = sel.h / 2;
-    const ncx = newW / 2;
-    const ncy = newH / 2;
-    const offsets = [-0.33, 0, 0.33];
+    outCtx.translate(newW / 2, newH / 2);
+    outCtx.rotate(rad);
+    outCtx.drawImage(sel.srcCanvas, -sw / 2, -sh / 2, sw, sh);
 
-    for (let dy = 0; dy < newH; dy++) {
-      for (let dx = 0; dx < newW; dx++) {
-        let bestIdx = -1;
-        let maxAlpha = 0;
-        let bestDist = 999;
-
-        for (let oy of offsets) {
-          for (let ox of offsets) {
-            const rx = dx + 0.5 + ox - ncx;
-            const ry = dy + 0.5 + oy - ncy;
-            const sx = Math.floor(rx * cos + ry * sin + cx);
-            const sy = Math.floor(-rx * sin + ry * cos + cy);
-            if (sx >= 0 && sx < sel.w && sy >= 0 && sy < sel.h) {
-              const sIdx = (sy * sel.w + sx) * 4;
-              const a = srcData[sIdx + 3];
-              const dist = ox * ox + oy * oy;
-              if (a > maxAlpha || (a === maxAlpha && a > 0 && dist < bestDist)) {
-                maxAlpha = a;
-                bestDist = dist;
-                bestIdx = sIdx;
-              }
-            }
-          }
-        }
-
-        if (bestIdx !== -1 && maxAlpha > 0) {
-          const dIdx = (dy * newW + dx) * 4;
-          outData[dIdx] = srcData[bestIdx];
-          outData[dIdx + 1] = srcData[bestIdx + 1];
-          outData[dIdx + 2] = srcData[bestIdx + 2];
-          outData[dIdx + 3] = srcData[bestIdx + 3];
-        }
-      }
-    }
-
-    outCtx.putImageData(outImg, 0, 0);
     sel.cachedAngle = sel.angle;
     sel.cachedCanvas = outC;
     return outC;
@@ -958,27 +961,36 @@
 
   function commitSelection() {
     if (!sel) return;
+    const s = state.hdScale;
     const rotC = getRotatedSelectionCanvas();
     if (rotC) {
-      const drawX = Math.round(sel.x + sel.w / 2 - rotC.width / 2);
-      const drawY = Math.round(sel.y + sel.h / 2 - rotC.height / 2);
+      const rw = rotC.width / s;
+      const rh = rotC.height / s;
+      const drawX = (sel.x + sel.w / 2 - rw / 2) * s;
+      const drawY = (sel.y + sel.h / 2 - rh / 2) * s;
+      artCtx.save();
+      artCtx.imageSmoothingEnabled = true;
       artCtx.drawImage(rotC, drawX, drawY);
+      artCtx.restore();
     }
     sel = null;
     selSelecting = null;
     selDragging = false;
     selBar.classList.remove('open');
-    state.frames[state.currentFrame] = artCtx.getImageData(0, 0, state.width, state.height);
-    if (typeof renderFramesBar === 'function') renderFramesBar();
+    saveCurrentFrame();
+    renderFramesBar();
     render();
   }
+
+
 
 
 
   function cancelSelection() {
     if (!sel && !selSelecting) return;
     if (sel) {
-      artCtx.drawImage(sel.srcCanvas, sel.x, sel.y);
+      artCtx.drawImage(sel.srcCanvas, sel.x * state.hdScale, sel.y * state.hdScale);
+
     }
     sel = null;
     selSelecting = null;
@@ -1044,7 +1056,9 @@
     const oy = Math.floor(state.panY);
 
     viewCtx.clearRect(0, 0, viewCanvas.width, viewCanvas.height);
-    viewCtx.imageSmoothingEnabled = false;
+    viewCtx.imageSmoothingEnabled = true;
+    viewCtx.imageSmoothingQuality = 'high';
+
 
     // Шахматка прозрачности
     const light = '#3a3a40';
@@ -1058,8 +1072,9 @@
 
     // Калька предыдущего кадра (Onion Skin)
     if (state.onionSkin && !state.isPlaying && state.currentFrame > 0) {
-      onionLayer.width = w;
-      onionLayer.height = h;
+      onionLayer.width = getArtW();
+      onionLayer.height = getArtH();
+
       onionCtx.putImageData(state.frames[state.currentFrame - 1], 0, 0);
       viewCtx.save();
       viewCtx.globalAlpha = state.onionOpacity;
@@ -1073,9 +1088,11 @@
 
     // Предпросмотр линии/фигуры
     if (shapeStart && shapeCurrent) {
-      previewLayer.width = w;
-      previewLayer.height = h;
-      previewCtx.clearRect(0, 0, w, h);
+      previewLayer.width = getArtW();
+      previewLayer.height = getArtH();
+
+      previewCtx.clearRect(0, 0, getArtW(), getArtH());
+
       if (state.tool === 'line') {
         drawLine(previewCtx, shapeStart.x, shapeStart.y, shapeCurrent.x, shapeCurrent.y, false);
       } else if (state.tool === 'rect') {
@@ -1089,17 +1106,20 @@
     if (sel && !state.isPlaying) {
       const rotC = getRotatedSelectionCanvas();
       if (rotC) {
-        const drawX = Math.round(sel.x + sel.w / 2 - rotC.width / 2);
-        const drawY = Math.round(sel.y + sel.h / 2 - rotC.height / 2);
-        viewCtx.drawImage(rotC, ox + drawX * z, oy + drawY * z, rotC.width * z, rotC.height * z);
+        const rw = rotC.width / state.hdScale;
+        const rh = rotC.height / state.hdScale;
+        const drawX = sel.x + sel.w / 2 - rw / 2;
+        const drawY = sel.y + sel.h / 2 - rh / 2;
+        viewCtx.drawImage(rotC, ox + drawX * z, oy + drawY * z, rw * z, rh * z);
 
         viewCtx.save();
         viewCtx.strokeStyle = '#ffffff';
         viewCtx.lineWidth = 1.5;
         viewCtx.setLineDash([4, 3]);
-        viewCtx.strokeRect(ox + drawX * z + 0.5, oy + drawY * z + 0.5, rotC.width * z, rotC.height * z);
+        viewCtx.strokeRect(ox + drawX * z + 0.5, oy + drawY * z + 0.5, rw * z, rh * z);
         viewCtx.restore();
       }
+
     }
 
     if (selSelecting && !state.isPlaying) {
@@ -1195,9 +1215,12 @@
     if (state.tool === 'select') {
       if (sel) {
         const rotC = getRotatedSelectionCanvas();
-        const drawX = Math.round(sel.x + sel.w / 2 - rotC.width / 2);
-        const drawY = Math.round(sel.y + sel.h / 2 - rotC.height / 2);
-        if (x >= drawX && x < drawX + rotC.width && y >= drawY && y < drawY + rotC.height) {
+        const rw = rotC.width / state.hdScale;
+        const rh = rotC.height / state.hdScale;
+        const drawX = sel.x + sel.w / 2 - rw / 2;
+        const drawY = sel.y + sel.h / 2 - rh / 2;
+        if (x >= drawX && x < drawX + rw && y >= drawY && y < drawY + rh) {
+
           selDragging = true;
           sel.dragOffsetX = x - sel.x;
           sel.dragOffsetY = y - sel.y;
@@ -1313,20 +1336,22 @@
       const h = Math.abs(selSelecting.y1 - selSelecting.y0) + 1;
       selSelecting = null;
 
-      if (w >= 1 && h >= 1) {
+     if (w >= 1 && h >= 1) {
         pushUndo();
+        const s = state.hdScale;
         const srcC = document.createElement('canvas');
-        srcC.width = w;
-        srcC.height = h;
+        srcC.width = w * s;
+        srcC.height = h * s;
         const sCtx = srcC.getContext('2d');
-        sCtx.putImageData(artCtx.getImageData(x0, y0, w, h), 0, 0);
-        artCtx.clearRect(x0, y0, w, h);
+        sCtx.putImageData(artCtx.getImageData(x0 * s, y0 * s, w * s, h * s), 0, 0);
+        artCtx.clearRect(x0 * s, y0 * s, w * s, h * s);
 
         sel = { x: x0, y: y0, w, h, angle: 0, dragOffsetX: 0, dragOffsetY: 0, srcCanvas: srcC };
         selAngleRange.value = 0;
         selAngleVal.textContent = '0°';
         selBar.classList.add('open');
       }
+
       render();
     }
 
@@ -1479,7 +1504,8 @@
   document.getElementById('btnAddFrame').addEventListener('click', () => {
     stopPlayback();
     pushUndo();
-    const blank = artCtx.createImageData(state.width, state.height);
+    const blank = artCtx.createImageData(getArtW(), getArtH());
+
     state.frames.splice(state.currentFrame + 1, 0, blank);
     loadFrame(state.currentFrame + 1);
   });
@@ -1515,38 +1541,21 @@
     const reader = new FileReader();
     reader.onload = (ev) => {
       const img = new Image();
-            img.onload = () => {
+                 img.onload = () => {
         pushUndo();
-        artCtx.clearRect(0, 0, state.width, state.height);
-
-        const srcC = document.createElement('canvas');
-        srcC.width = img.width;
-        srcC.height = img.height;
-        const srcCtx = srcC.getContext('2d', { willReadFrequently: true });
-        srcCtx.drawImage(img, 0, 0);
-        const srcData = srcCtx.getImageData(0, 0, img.width, img.height).data;
-
-        const dstImg = artCtx.createImageData(state.width, state.height);
-        const dstData = dstImg.data;
-
-        for (let y = 0; y < state.height; y++) {
-          const sy = Math.min(img.height - 1, Math.floor((y + 0.5) * img.height / state.height));
-          for (let x = 0; x < state.width; x++) {
-            const sx = Math.min(img.width - 1, Math.floor((x + 0.5) * img.width / state.width));
-            const sIdx = (sy * img.width + sx) * 4;
-            const dIdx = (y * state.width + x) * 4;
-            dstData[dIdx] = srcData[sIdx];
-            dstData[dIdx + 1] = srcData[sIdx + 1];
-            dstData[dIdx + 2] = srcData[sIdx + 2];
-            dstData[dIdx + 3] = srcData[sIdx + 3];
-          }
-        }
-
-        artCtx.putImageData(dstImg, 0, 0);
-        state.frames[state.currentFrame] = artCtx.getImageData(0, 0, state.width, state.height);
+        const aw = getArtW();
+        const ah = getArtH();
+        artCtx.clearRect(0, 0, aw, ah);
+        artCtx.save();
+        artCtx.imageSmoothingEnabled = true;
+        artCtx.imageSmoothingQuality = 'high';
+        artCtx.drawImage(img, 0, 0, aw, ah);
+        artCtx.restore();
+        saveCurrentFrame();
         renderFramesBar();
         render();
       };
+
 
       img.src = ev.target.result;
     };
@@ -1638,7 +1647,8 @@
   document.getElementById('btnClear').addEventListener('click', () => {
     stopPlayback();
     pushUndo();
-    artCtx.clearRect(0, 0, state.width, state.height);
+    artCtx.clearRect(0, 0, getArtW(), getArtH());
+
     saveCurrentFrame();
     renderFramesBar();
     render();
@@ -1701,7 +1711,7 @@
     previewCanvas.width = w * scale;
     previewCanvas.height = h * scale;
     const pCtx = previewCanvas.getContext('2d');
-    pCtx.imageSmoothingEnabled = false;
+    pCtx.imageSmoothingEnabled = true;
 
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -1722,30 +1732,48 @@
     exportModal.classList.remove('open');
   });
 
+    function getExportFrameCanvas(imgData) {
+    const srcC = document.createElement('canvas');
+    srcC.width = getArtW();
+    srcC.height = getArtH();
+    srcC.getContext('2d').putImageData(imgData, 0, 0);
+
+    const outC = document.createElement('canvas');
+    outC.width = state.width;
+    outC.height = state.height;
+    const oCtx = outC.getContext('2d');
+    oCtx.imageSmoothingEnabled = true;
+    oCtx.imageSmoothingQuality = 'high';
+    oCtx.drawImage(srcC, 0, 0, state.width, state.height);
+    return outC;
+  }
+
   document.getElementById('btnShareFrame').addEventListener('click', () => {
+    saveCurrentFrame();
+    const outC = getExportFrameCanvas(state.frames[state.currentFrame]);
     const rawName = (document.getElementById('exportNameInput').value || '').trim().replace(/\.png$/i, '');
     const fileName = `${rawName || `sprite_f${state.currentFrame + 1}_${state.width}x${state.height}`}.png`;
-    shareCanvasAsPng(artCanvas, fileName);
+    shareCanvasAsPng(outC, fileName);
   });
-   document.getElementById('btnShareSheet').addEventListener('click', () => {
+
+  document.getElementById('btnShareSheet').addEventListener('click', () => {
+    saveCurrentFrame();
     const count = state.frames.length;
     const sheet = document.createElement('canvas');
     sheet.width = state.width * count;
     sheet.height = state.height;
     const sCtx = sheet.getContext('2d');
-    const tmpC = document.createElement('canvas');
-    tmpC.width = state.width;
-    tmpC.height = state.height;
-    const tmpCtx = tmpC.getContext('2d');
 
     state.frames.forEach((imgData, i) => {
-      tmpCtx.putImageData(imgData, 0, 0);
-      sCtx.drawImage(tmpC, i * state.width, 0);
+      const frameC = getExportFrameCanvas(imgData);
+      sCtx.drawImage(frameC, i * state.width, 0);
     });
     const rawName = (document.getElementById('exportNameInput').value || '').trim().replace(/\.png$/i, '');
     const fileName = `${rawName ? rawName + '_sheet' : `spritesheet_${count}frames_${sheet.width}x${sheet.height}`}.png`;
     shareCanvasAsPng(sheet, fileName);
   });
+
+
   window.addEventListener('resize', render);
 
   buildPalette();
