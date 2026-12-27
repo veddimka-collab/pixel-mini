@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pixel-mini-v12';
+const CACHE_NAME = 'pixel-mini-v13';
 const ASSETS = [
   './',
   './index.html',
