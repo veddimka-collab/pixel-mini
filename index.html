@@ -888,8 +888,44 @@
   const selAngleRange = document.getElementById('selAngleRange');
   const selAngleVal = document.getElementById('selAngleVal');
 
+    function scale2xImageData(src) {
+    const w = src.width, h = src.height, s = src.data;
+    const dst = new ImageData(w * 2, h * 2);
+    const d = dst.data;
+    const idx = (x, y) => (Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))) * 4;
+    const eq = (i, j) => s[i] === s[j] && s[i + 1] === s[j + 1] && s[i + 2] === s[j + 2] && s[i + 3] === s[j + 3];
+    const put = (dx, dy, si) => {
+      const di = (dy * w * 2 + dx) * 4;
+      d[di] = s[si]; d[di + 1] = s[si + 1]; d[di + 2] = s[si + 2]; d[di + 3] = s[si + 3];
+    };
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = idx(x, y);
+        const a = idx(x, y - 1), b = idx(x + 1, y), c = idx(x - 1, y), dn = idx(x, y + 1);
+        if (!eq(a, dn) && !eq(c, b)) {
+          put(x * 2, y * 2, eq(c, a) ? c : p);
+          put(x * 2 + 1, y * 2, eq(a, b) ? b : p);
+          put(x * 2, y * 2 + 1, eq(c, dn) ? c : p);
+          put(x * 2 + 1, y * 2 + 1, eq(dn, b) ? b : p);
+        } else {
+          put(x * 2, y * 2, p);
+          put(x * 2 + 1, y * 2, p);
+          put(x * 2, y * 2 + 1, p);
+          put(x * 2 + 1, y * 2 + 1, p);
+        }
+      }
+    }
+    return dst;
+  }
+
   function getRotatedSelectionCanvas() {
     if (!sel) return null;
+    if (sel.angle === 0) return sel.srcCanvas;
+
+    let up = sel.srcCanvas.getContext('2d').getImageData(0, 0, sel.w, sel.h);
+    up = scale2xImageData(scale2xImageData(scale2xImageData(up)));
+
     const rad = (sel.angle * Math.PI) / 180;
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
@@ -902,26 +938,24 @@
     const outCtx = outC.getContext('2d');
     const outImg = outCtx.createImageData(newW, newH);
     const outData = outImg.data;
+    const upData = up.data;
 
-    const srcData = sel.srcCanvas.getContext('2d').getImageData(0, 0, sel.w, sel.h).data;
-    const cx = sel.w / 2;
-    const cy = sel.h / 2;
-    const ncx = newW / 2;
-    const ncy = newH / 2;
+    const cx = sel.w / 2, cy = sel.h / 2;
+    const ncx = newW / 2, ncy = newH / 2;
 
     for (let dy = 0; dy < newH; dy++) {
       for (let dx = 0; dx < newW; dx++) {
         const rx = dx + 0.5 - ncx;
         const ry = dy + 0.5 - ncy;
-        const sx = Math.floor(rx * cos + ry * sin + cx);
-        const sy = Math.floor(-rx * sin + ry * cos + cy);
-        if (sx >= 0 && sx < sel.w && sy >= 0 && sy < sel.h) {
-          const sIdx = (sy * sel.w + sx) * 4;
+        const ux = Math.floor((rx * cos + ry * sin + cx) * 8);
+        const uy = Math.floor((-rx * sin + ry * cos + cy) * 8);
+        if (ux >= 0 && ux < up.width && uy >= 0 && uy < up.height) {
+          const sIdx = (uy * up.width + ux) * 4;
           const dIdx = (dy * newW + dx) * 4;
-          outData[dIdx] = srcData[sIdx];
-          outData[dIdx + 1] = srcData[sIdx + 1];
-          outData[dIdx + 2] = srcData[sIdx + 2];
-          outData[dIdx + 3] = srcData[sIdx + 3];
+          outData[dIdx] = upData[sIdx];
+          outData[dIdx + 1] = upData[sIdx + 1];
+          outData[dIdx + 2] = upData[sIdx + 2];
+          outData[dIdx + 3] = upData[sIdx + 3];
         }
       }
     }
@@ -929,22 +963,7 @@
     return outC;
   }
 
-  function commitSelection() {
-    if (!sel) return;
-    const rotC = getRotatedSelectionCanvas();
-    if (rotC) {
-      const drawX = Math.round(sel.x + sel.w / 2 - rotC.width / 2);
-      const drawY = Math.round(sel.y + sel.h / 2 - rotC.height / 2);
-      artCtx.drawImage(rotC, drawX, drawY);
-    }
-    sel = null;
-    selSelecting = null;
-    selDragging = false;
-    selBar.classList.remove('open');
-    state.frames[state.currentFrame] = artCtx.getImageData(0, 0, state.width, state.height);
-    if (typeof renderFramesBar === 'function') renderFramesBar();
-    render();
-  }
+
 
   function cancelSelection() {
     if (!sel && !selSelecting) return;
