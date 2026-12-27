@@ -1490,7 +1490,8 @@
     }, Math.round(1000 / state.fps));
   });
 
-  const fpsOptions = [4, 6, 8, 12];
+  const fpsOptions = new Array(1, 2, 3, 4, 5, 6, 8, 12);
+
   document.getElementById('btnFps').addEventListener('click', (e) => {
     const nextIdx = (fpsOptions.indexOf(state.fps) + 1) % fpsOptions.length;
     state.fps = fpsOptions[nextIdx];
