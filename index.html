@@ -1733,21 +1733,14 @@
     exportModal.classList.remove('open');
   });
 
-    function getExportFrameCanvas(imgData) {
-    const srcC = document.createElement('canvas');
-    srcC.width = getArtW();
-    srcC.height = getArtH();
-    srcC.getContext('2d').putImageData(imgData, 0, 0);
-
+  function getExportFrameCanvas(imgData) {
     const outC = document.createElement('canvas');
-    outC.width = state.width;
-    outC.height = state.height;
-    const oCtx = outC.getContext('2d');
-    oCtx.imageSmoothingEnabled = true;
-    oCtx.imageSmoothingQuality = 'high';
-    oCtx.drawImage(srcC, 0, 0, state.width, state.height);
+    outC.width = getArtW();
+    outC.height = getArtH();
+    outC.getContext('2d').putImageData(imgData, 0, 0);
     return outC;
   }
+
 
   document.getElementById('btnShareFrame').addEventListener('click', () => {
     saveCurrentFrame();
@@ -1761,14 +1754,17 @@
     saveCurrentFrame();
     const count = state.frames.length;
     const sheet = document.createElement('canvas');
-    sheet.width = state.width * count;
-    sheet.height = state.height;
+        const aw = getArtW();
+    const ah = getArtH();
+    sheet.width = aw * count;
+    sheet.height = ah;
     const sCtx = sheet.getContext('2d');
 
     state.frames.forEach((imgData, i) => {
       const frameC = getExportFrameCanvas(imgData);
-      sCtx.drawImage(frameC, i * state.width, 0);
+      sCtx.drawImage(frameC, i * aw, 0);
     });
+
     const rawName = (document.getElementById('exportNameInput').value || '').trim().replace(/\.png$/i, '');
     const fileName = `${rawName ? rawName + '_sheet' : `spritesheet_${count}frames_${sheet.width}x${sheet.height}`}.png`;
     shareCanvasAsPng(sheet, fileName);
